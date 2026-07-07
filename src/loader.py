@@ -69,3 +69,14 @@ def parse_data() -> Tuple[List[DefinitionFile],
     tools, prompts = read_and_validate_input(func_path, input_path)
 
     return tools, prompts, output_path
+
+if __name__ == "__main__":
+    print("--- A iniciar teste do Loader ---")
+    
+    # Executa o parse (isto vai ler os argumentos e carregar os ficheiros)
+    tools, prompts, output_path = parse_data()
+    
+    print("\n--- Teste concluído com sucesso! ---")
+    print(f"Ferramentas carregadas e validadas: {len(tools)}")
+    print(f"Prompts carregados e validados: {len(prompts)}")
+    print(f"Caminho do output configurado para: {output_path}")

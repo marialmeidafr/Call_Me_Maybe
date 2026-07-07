@@ -5,6 +5,7 @@ PIP = $(VENV_BIN)/pip
 
 SRC_DIR = src
 MAIN = $(SRC_DIR)/main.py
+ARGS="--functions_definition data/input/functions_definition.json --input data/input/function_calling_tests.json"
 
 all: install
 
