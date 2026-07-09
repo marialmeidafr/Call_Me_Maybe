@@ -1,22 +1,22 @@
-import json
-import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, List
 import numpy as np
-
+from pydantic import BaseModel, ConfigDict
+from src.support import JSONConstrainerFSM, JSONState
 from llm_sdk import Small_LLM_Model
-from src.vocab_loader import VocabLoader
-from src.models import FunctionDefinition, TestPrompt
+from vocabulary import VocabLoader
+from src.models import DefinitionFile
 
-class LLMEngine:
+class LLMEngine(BaseModel):   
+    model_config = ConfigDict(extra="ignore")
     def __init__(self) -> None:
         print("Initializing a LLM engine...")
         self.model: Any = Small_LLM_Model()
         vocab_path_str: str = str(self.model.get_path_to_vocab_file())
         self.vocab = VocabLoader(Path(vocab_path_str))
-        self.quotation = self._token_id_require('"')
-        self.two_points = self._token_id_require(':')
-        self.open_brace = self._token_id_require('{')
+        self.t_quotatio = self._token_id_require('"')
+        self.t_two_points = self._token_id_require(':')
+        self.t_open_brace = self._token_id_require('{')
         allowed_chars = set("abcdefghijklmnopqrstuvwxyzABCDEF"
                             "GHIJKLMNOPQRSTUVWXYZ0123456789_ "
                             "\"{}:,.-_()[]+*?!'\\/|@#$%&=") #para JSON normal
@@ -36,13 +36,7 @@ class LLMEngine:
         example_logits = self.model.get_logits_from_input_ids([151645])
         if hasattr(example_logits, "tolist"):
             example_logits = example_logits.tolist()
-        vocab_size = len(example_logits)
-        self.mask_json = np.full(vocab_size, -np.inf) # todas as palavras estao proibidas
-        for t_id in allowed_chars: # checka as validas
-            self.mask_json[t_id] = 0.0 # asinala as validas
-        self.mask_strict_keys = np.full(vocab_size, -np.inf)
-        for t_id in restrict_keys_tokens:
-            self.mask_strict_keys[t_id] = 0.0
+        vocab_size = len(example_logits)        
         print("LLM engine and vocab ready")
     
     def _token_id_require(self, token: str) -> int:
@@ -56,74 +50,75 @@ class LLMEngine:
                            for t_id in list_token_ids)
         clear_list = raw_list.replace("Ġ", " ").replace("Ċ", "\n") # limpa as linhas
         return clear_list
-    
-    def generate(self, prompt: str, max_tokens: int = 100) -> str: # obrigando a ia a escrever o que eu quero
-        print("Initialization...")
-        input_user = self.model.encode(prompt) # pega meu prompt e traduz pra uma lista de numeros que o modelo entende
-        input_ids = input_user[0].tolist()
-        prefix = '{"name":"'
-        prefix_user = self.model.encode(prefix) # traduz as strings para numeros
-        prefix_ids = prefix_user[0].tolist()
-        input_ids.extend(prefix_ids) # junta as duas listas
-        generated_ids: list[int] = list(prefix_ids) # guarda numa lista o que esta sendo gerado
-        open_brackets = 1
-        generated_text = prefix
-        inside_string = True
-        first_structural_char = '{'
-        prev_char = ''
-        print(prefix, end="", flush=True)
-        for _ in range(max_tokens):
-            delete_whitespace = generated_text.strip()
-            if(delete_whitespace.endswith('"parameters')):
-                next_token_id = self.t_quotation
-            if(delete_whitespace.endswith('"parameters"')):
-                next_token_id = self.t_two_points
-            elif delete_whitespace.endswith('"parameters":'):
-                next_token_id = self.t_open_brace
-            elif not inside_string and delete_whitespace.endswith('{'):
-                next_token_id = self.t_quotation
-            elif not inside_string and delete_whitespace.endswith(','):
-                next_token_id = self.t_quotation
-            else:
-                raw_inputs = (self.model.get_logits_from_input_ids(input_ids))
-            if hasattr(raw_inputs, "detach"):
-                    logits = raw_inputs.detach().cpu().numpy()
-            elif hasattr(raw_inputs, "numpy"):
-                logits = raw_inputs.numpy()
-            else:
-                logits = np.array(raw_inputs.tolist() if hasattr(raw_inputs, "tolist") else raw_inputs)
-            if (not first_structural_char or first_structural_char in '{,'):
-                masked_logits = logits + self.mask_strict_keys
-            else:
-                masked_logits = logits + self.mask_json
+
+    def generate_function_call(self, funcs: List[DefinitionFile], prompt: str) -> str:
+        # 1. Inicializa a FSM com as funções válidas para este cenário
+        fsm = JSONConstrainerFSM(funcs)
+        
+        # Prepara o prompt do sistema (Mantendo o seu get_func_instructions)
+        instructions = self.get_func_instructions(funcs, prompt)
+        input_ids = self.model.encode(instructions).tolist()[0]
+        
+        generated_text = ""
+        
+        # Loop roda até a FSM atingir o estado DONE ou estourar o limite
+        while fsm.current_state != JSONState.DONE and len(generated_text) < 500:
+            # Pega os logits brutos do modelo para o estado atual dos tokens
+            logits = self.model.get_logits_from_input_ids(input_ids)
+            
+            # Criamos uma máscara zerada (tudo permitido por padrão)
+            dynamic_mask = np.zeros_like(logits)
+            
+            # Pega o que a gramática aceita AGORA
+            allowed_patterns = fsm.get_allowed_strings_or_regex()
+            
+            # 2. VARREDURA DO VOCABULÁRIO: Filtra token por token
+            for t_id, t_str in self.vocab.id_to_token.items():
+                # Limpa marcadores do BPE (Ġ e Ċ)
+                clean_token = t_str.replace("Ġ", " ").replace("Ċ", "\n")
+                
+                # Testa se o token atual é compatível com o que a FSM espera
+                # (Exemplo simplificado: se o token mantém o caminho do que é esperado válido)
+                is_valid = False
+                for pattern in allowed_patterns:
+                    # Regras customizadas para padrões complexos de Regex do passo anterior
+                    if pattern == "NUMBER_PATTERN":
+                        if any(c in clean_token for c in "0123456789.- "):
+                            is_valid = True
+                    elif pattern == "STRING_PATTERN":
+                        is_valid = True # deixa fluir strings genéricas
+                    else:
+                        # Se estamos montando uma palavra fixa como "name" ou "parameters"
+                        # O token precisa dar match ou ser um prefixo válido do buffer restante
+                        expected_remains = pattern[len(fsm.buffer):]
+                        if pattern.startswith(fsm.buffer + clean_token) or clean_token.startswith(expected_remains):
+                            is_valid = True
+                            
+                # Se o token for inválido para a gramática atual, aplicamos -inf (bloqueado)
+                if not is_valid:
+                    dynamic_mask[t_id] = -float('inf')
+                    
+            # 3. Aplica a máscara dinâmica sobre os logits brutos
+            masked_logits = logits + dynamic_mask
+            
+            # Escolhe o token mais provável dentre os estritamente válidos
             next_token_id = int(np.argmax(masked_logits))
-            if next_token_id == 151645:
+            
+            # Se o modelo escolher o token de parada (EOS), interrompe
+            if next_token_id == 151645: 
                 break
-            generated_ids.append(next_token_id)
+                
+            # Atualiza os históricos de IDs do modelo
             input_ids.append(next_token_id)
+            
+            # Decodifica e injeta o texto gerado na FSM para ela evoluir de estado
             raw_word = self.vocab.id_to_token.get(next_token_id, "")
             clean_word = raw_word.replace("Ġ", " ").replace("Ċ", "\n")
-            print(clean_word, end="", flush=True)
+            
+            # Avança o estado do autômato!
+            fsm.advance_state(clean_word)
             generated_text += clean_word
-            for char in clean_word:
-                if char == '"':
-                    finished = (prev_char == '\\')
-                    if not finished:
-                        inside_string = not inside_string
-                if not inside_string:
-                    if char == '{':
-                        open_brackets += 1
-                        first_structural_char = char
-                    elif char == '}':
-                        open_brackets -= 1
-                        first_structural_char = char
-                    elif char in ':,':
-                        first_structural_char = char
-                if prev_char == '\\' and char == '\\':
-                    prev_char = ''
-                else:
-                    prev_char = char
-            if open_brackets == 0:
-                break
-        print("Finish...")
-        return str(self._reverse_encode(generated_ids))
+            
+            print(clean_word, end="", flush=True)
+
+        return generated_text
