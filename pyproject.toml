@@ -1,10 +1,12 @@
 [project]
 name = "call-me-maybe"
 version = "0.1.0"
-description = "Add your description here"
+description = "Constrained decoding engine for function calling"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "torch",
     "numpy>=2.2.6",
     "pydantic>=2.13.4",
+    "transformers",
 ]

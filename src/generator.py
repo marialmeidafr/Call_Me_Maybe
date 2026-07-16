@@ -4,7 +4,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict
 from src.support import JSONConstrainerFSM, JSONState
 from llm_sdk import Small_LLM_Model
-from vocabulary import VocabLoader
+from src.vocabulary import VocabLoader
 from src.models import DefinitionFile
 
 class LLMEngine(BaseModel):   
@@ -23,7 +23,7 @@ class LLMEngine(BaseModel):
         json_allowed_tokens = set()
         for t_id, t_str in self.vocab.id_to_token.items():
             clean_str = t_str.replace("Ġ", "").replace("Ċ", "")
-            if not clean_str and all(char in allowed_chars for char in clean_str):
+            if clean_str and all(char in allowed_chars for char in clean_str):
                 json_allowed_tokens.add(t_id)
         json_allowed_tokens.add(151645) # id relacionado a fim de texto
         restrict_keys_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFG"
@@ -31,7 +31,7 @@ class LLMEngine(BaseModel):
         restrict_keys_tokens = set()
         for t_id, t_str in self.vocab.id_to_token.items():
             clean_str = t_str.replace("Ġ", "").replace("Ċ", "")
-            if not clean_str and all(char in restrict_keys_chars for char in clean_str):
+            if clean_str and all(char in restrict_keys_chars for char in clean_str):
                 restrict_keys_tokens.add(t_id)
         example_logits = self.model.get_logits_from_input_ids([151645])
         if hasattr(example_logits, "tolist"):
@@ -50,6 +50,20 @@ class LLMEngine(BaseModel):
                            for t_id in list_token_ids)
         clear_list = raw_list.replace("Ġ", " ").replace("Ċ", "\n") # limpa as linhas
         return clear_list
+
+    def get_func_instructions(self, funcs: List[DefinitionFile], prompt: str) -> str:
+        instructions = (
+            "You are a strictly compliant JSON assistant.\n"
+            "You must answer the user's request by calling exactly one of the available functions below.\n"
+            "Your output must be strictly valid JSON containing a 'name' key and a 'parameters' key.\n\n"
+            "Available functions:\n"
+        )
+        for fn in funcs:
+            params = [f"{p_name}: {p_def.type}" for p_name, p_def in fn.parameters.items()]
+            instructions += f"- {fn.name}({', '.join(params)}): {fn.description}\n"
+            
+        instructions += f"\nUser Request: {prompt}\nAssistant Response:\n{{"
+        return instructions
 
     def generate_function_call(self, funcs: List[DefinitionFile], prompt: str) -> str:
         fsm = JSONConstrainerFSM(funcs)

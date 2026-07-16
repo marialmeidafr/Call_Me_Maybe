@@ -1,10 +1,11 @@
 import json
-from typing import Dict, List
+from pathlib import Path
+from typing import Dict, Optional
 
-
-class VocabularyManager:
-    def __init__(self, filepath: str) -> None:
-        self._token_to_string: Dict[int, str] = {}
+class VocabLoader:
+    def __init__(self, filepath: Path) -> None:
+        self.id_to_token: Dict[int, str] = {}
+        self._token_to_id: Dict[str, int] = {}
 
         try:
             with open(filepath, 'r', encoding='utf-8') as f:
@@ -15,15 +16,8 @@ class VocabularyManager:
             raise RuntimeError(f"Error parsing vocabulary JSON: {e}")
 
         for token_str, token_id in raw_vocab.items():
-            try:
-                clean_str = token_str.replace('Ġ', ' ').replace('ĉ', '\n')
+            self.id_to_token[token_id] = token_str
+            self._token_to_id[token_str] = token_id
 
-                self._token_to_string[token_id] = clean_str
-            except ValueError:
-                continue
-
-    def get_string(self, token_id: int) -> str:
-        return self._token_to_string.get(token_id, "")
-
-    def get_all_ids(self) -> List[int]:
-        return list(self._token_to_string.keys())
+    def get_token_id(self, token: str) -> Optional[int]:
+        return self._token_to_id.get(token)

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import List, Dict, Any
 from src.generator import LLMEngine
 from src.models import TestPrompt, DefinitionFile
-from src.generator import GenerationFile
+from src.generator import LLMEngine
 
 class RunLLM:
     def __init__(self) -> None:
@@ -25,7 +25,7 @@ class RunLLM:
         try:
             generated_json_str = self.engine.generate_function_call(tools, prompt)
 
-            if not generated_json_str.strip().startswitch("{"):
+            if not generated_json_str.strip().startswith("{"):
                 full_json_str = "{" + generated_json_str
             else:
                 full_json_str = generated_json_str
