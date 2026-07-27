@@ -3,6 +3,8 @@ from pydantic import BaseModel, ConfigDict
 
 class TestPrompt(BaseModel):
     prompt: str
+    model_config = ConfigDict(extra="ignore")
+
 
 class ParameterModel(BaseModel):
     type: str

@@ -1,118 +1,99 @@
+"""LLM Engine enforcing constrained decoding using Pydantic."""
 from pathlib import Path
 from typing import Any, List
 import numpy as np
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, PrivateAttr, ConfigDict
 from src.support import JSONConstrainerFSM, JSONState
 from llm_sdk import Small_LLM_Model
 from src.vocabulary import VocabLoader
 from src.models import DefinitionFile
 
-class LLMEngine(BaseModel):   
-    model_config = ConfigDict(extra="ignore")
-    def __init__(self) -> None:
-        print("Initializing a LLM engine...")
-        self.model: Any = Small_LLM_Model()
-        vocab_path_str: str = str(self.model.get_path_to_vocab_file())
-        self.vocab = VocabLoader(Path(vocab_path_str))
-        self.t_quotatio = self._token_id_require('"')
-        self.t_two_points = self._token_id_require(':')
-        self.t_open_brace = self._token_id_require('{')
-        allowed_chars = set("abcdefghijklmnopqrstuvwxyzABCDEF"
-                            "GHIJKLMNOPQRSTUVWXYZ0123456789_ "
-                            "\"{}:,.-_()[]+*?!'\\/|@#$%&=") #para JSON normal
-        json_allowed_tokens = set()
-        for t_id, t_str in self.vocab.id_to_token.items():
-            clean_str = t_str.replace("Ġ", "").replace("Ċ", "")
-            if clean_str and all(char in allowed_chars for char in clean_str):
-                json_allowed_tokens.add(t_id)
-        json_allowed_tokens.add(151645) # id relacionado a fim de texto
-        restrict_keys_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFG"
-                                "HIJKLMNOPQRSTUVWXYZ0123456789_ \":,") # apenas para chaver
-        restrict_keys_tokens = set()
-        for t_id, t_str in self.vocab.id_to_token.items():
-            clean_str = t_str.replace("Ġ", "").replace("Ċ", "")
-            if clean_str and all(char in restrict_keys_chars for char in clean_str):
-                restrict_keys_tokens.add(t_id)
-        example_logits = self.model.get_logits_from_input_ids([151645])
-        if hasattr(example_logits, "tolist"):
-            example_logits = example_logits.tolist()
-        vocab_size = len(example_logits)        
-        print("LLM engine and vocab ready")
-    
+
+class LLMEngine(BaseModel):
+    """Engine handling token generation with constrained decoding."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, extra="ignore")
+
+    _model: Any = PrivateAttr()
+    _vocab: VocabLoader = PrivateAttr()
+    _t_quotatio: int = PrivateAttr()
+    _t_two_points: int = PrivateAttr()
+    _t_open_brace: int = PrivateAttr()
+
+    def __init__(self, **data: Any) -> None:
+        """Initialize LLM model, vocabulary and constraint tokens."""
+        super().__init__(**data)
+        print("Initializing LLM Engine...")
+        self._model = Small_LLM_Model()
+        vocab_path = Path(str(self._model.get_path_to_vocab_file()))
+        self._vocab = VocabLoader(vocab_path)
+        self._t_quotatio = self._token_id_require('"')
+        self._t_two_points = self._token_id_require(':')
+        self._t_open_brace = self._token_id_require('{')
+        print("LLM engine and vocab ready.")
+
     def _token_id_require(self, token: str) -> int:
-        id_token = self.vocab.get_token_id(token)
+        id_token = self._vocab.get_token_id(token)
         if id_token is None:
             raise ValueError(f"Token request not found: {token!r}")
         return id_token
-    
-    def _reverse_encode(self, list_token_ids: list[int]) -> str: # pega os ids e tranforma em str legiveis
-        raw_list = "".join(self.vocab.id_to_token.get(t_id, "")
-                           for t_id in list_token_ids)
-        clear_list = raw_list.replace("Ġ", " ").replace("Ċ", "\n") # limpa as linhas
-        return clear_list
 
     def get_func_instructions(self, funcs: List[DefinitionFile], prompt: str) -> str:
+        """Build the system prompt listing available functions."""
         instructions = (
             "You are a strictly compliant JSON assistant.\n"
-            "You must answer the user's request by calling exactly one of the available functions below.\n"
-            "Your output must be strictly valid JSON containing a 'name' key and a 'parameters' key.\n\n"
+            "You must answer the user request by calling exactly one function.\n"
+            "Your output must be valid JSON with 'name' and 'parameters'.\n\n"
             "Available functions:\n"
         )
         for fn in funcs:
-            params = [f"{p_name}: {p_def.type}" for p_name, p_def in fn.parameters.items()]
+            params = [f"{p}: {d.type}" for p, d in fn.parameters.items()]
             instructions += f"- {fn.name}({', '.join(params)}): {fn.description}\n"
-            
+
         instructions += f"\nUser Request: {prompt}\nAssistant Response:\n{{"
         return instructions
 
     def generate_function_call(self, funcs: List[DefinitionFile], prompt: str) -> str:
-        fsm = JSONConstrainerFSM(funcs)
-        
+        """Generate a constrained function call JSON response."""
+        fsm = JSONConstrainerFSM(available_funcs=funcs)
         instructions = self.get_func_instructions(funcs, prompt)
-        input_ids = self.model.encode(instructions).tolist()[0]
-        
+        input_ids = self._model.encode(instructions).tolist()[0]
         generated_text = ""
-        
+
         while fsm.current_state != JSONState.DONE and len(generated_text) < 500:
-            logits = self.model.get_logits_from_input_ids(input_ids)
-            
+            logits = self._model.get_logits_from_input_ids(input_ids)
             dynamic_mask = np.zeros_like(logits)
-            
             allowed_patterns = fsm.get_allowed_strings_or_regex()
-            
-            for t_id, t_str in self.vocab.id_to_token.items():
+
+            for t_id, t_str in self._vocab.id_to_token.items():
                 clean_token = t_str.replace("Ġ", " ").replace("Ċ", "\n")
-                
                 is_valid = False
+
                 for pattern in allowed_patterns:
                     if pattern == "NUMBER_PATTERN":
                         if any(c in clean_token for c in "0123456789.- "):
                             is_valid = True
                     elif pattern == "STRING_PATTERN":
-                        is_valid = True # deixa fluir strings genéricas
+                        is_valid = True
                     else:
-                        expected_remains = pattern[len(fsm.buffer):]
-                        if pattern.startswith(fsm.buffer + clean_token) or clean_token.startswith(expected_remains):
+                        remains = pattern[len(fsm.buffer):]
+                        if pattern.startswith(fsm.buffer + clean_token) or clean_token.startswith(remains):
                             is_valid = True
-                            
+
                 if not is_valid:
                     dynamic_mask[t_id] = -float('inf')
-                    
+
             masked_logits = logits + dynamic_mask
-            
             next_token_id = int(np.argmax(masked_logits))
-            
-            if next_token_id == 151645: 
+
+            if next_token_id == 151645:
                 break
-                
+
             input_ids.append(next_token_id)
-            
-            raw_word = self.vocab.id_to_token.get(next_token_id, "")
+            raw_word = self._vocab.id_to_token.get(next_token_id, "")
             clean_word = raw_word.replace("Ġ", " ").replace("Ċ", "\n")
-            
+
             fsm.advance_state(clean_word)
             generated_text += clean_word
-            
-            print(clean_word, end="", flush=True)
 
         return generated_text
