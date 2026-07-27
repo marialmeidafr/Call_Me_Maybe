@@ -1,14 +1,27 @@
-"""Main entry point supporting CLI arguments as required by Section IV.3.2."""
-from src.parser import parse_data
+import json
+from pathlib import Path
+from src.models import DefinitionFile, TestPrompt
 from src.run_the_llm import RunLLM
 
+def main():
+    tools_path = Path("data/input/functions_definition.json")
+    prompts_path = Path("data/input/function_calling_tests.json")
+    output_path = Path("data/output/function_calls.json")
 
-def main() -> None:
-    """Run the function calling inference pipeline."""
-    tools, prompts, output_path = parse_data()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with open(tools_path, "r", encoding="utf-8") as f:
+        tools = [DefinitionFile(**item) for item in json.load(f)]
+
+    with open(prompts_path, "r", encoding="utf-8") as f:
+        prompts = [TestPrompt(**item) for item in json.load(f)]
+
     runner = RunLLM()
-    runner.execute_pipeline(tools, prompts, output_path)
-
+    runner.execute_pipeline(
+        tools=tools,
+        prompts=prompts,
+        output_path=output_path
+    )
 
 if __name__ == "__main__":
     main()

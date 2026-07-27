@@ -24,6 +24,7 @@ class JSONConstrainerFSM:
         self.current_state = JSONState.START
         self.selected_function: Optional[DefinitionFile] = None
         self.current_param_name: Optional[str] = None
+        self.used_params = set()
         self.buffer = ""
 
     def get_allowed_strings_or_regex(self) -> List[str]:
@@ -53,7 +54,9 @@ class JSONConstrainerFSM:
             
         if self.current_state == JSONState.EXPECT_PARAM_KEY:
             if self.selected_function and self.selected_function.parameters:
-                return [f'"{p}"' for p in self.selected_function.parameters.keys()] + ["}"]
+                remaining = [f'"{p}"' for p in self.selected_function.parameters.keys() if p not in self.used_params]
+                if remaining:
+                    return remaining
             return ["}"]
             
         if self.current_state == JSONState.EXPECT_PARAM_COLON:
@@ -64,13 +67,19 @@ class JSONConstrainerFSM:
                 param_info = self.selected_function.parameters[self.current_param_name]
                 p_type = param_info.type.lower()
                 if p_type in ["int", "integer", "number", "float"]:
-                    return ["NUMBER_PATTERN", ",", "}"]
+                    if any(c in self.buffer for c in "0123456789"):
+                        return ["NUMBER_PATTERN", ",", "}"]
+                    return ["NUMBER_PATTERN"]
                 elif p_type in ["bool", "boolean"]:
-                    return ["true", "false", ",", "}"]
-            return ["STRING_PATTERN", ",", "}"]
+                    return ["true", "false"]
+            return ["STRING_PATTERN"]
 
         if self.current_state == JSONState.EXPECT_PARAM_COMMA_OR_CLOSE:
-            return [",", "}"]
+            if self.selected_function and self.selected_function.parameters:
+                remaining = [p for p in self.selected_function.parameters.keys() if p not in self.used_params]
+                if remaining:
+                    return [","]
+            return ["}"]
             
         if self.current_state == JSONState.EXPECT_JSON_CLOSE:
             return ["}"]
@@ -129,9 +138,11 @@ class JSONConstrainerFSM:
                 self.buffer = ""
             elif clean_buf.endswith('"') and clean_buf.count('"') >= 2:
                 param_name = clean_buf.replace('"', '').strip()
-                self.current_param_name = param_name
-                self.current_state = JSONState.EXPECT_PARAM_COLON
-                self.buffer = ""
+                if self.selected_function and param_name in self.selected_function.parameters:
+                    self.current_param_name = param_name
+                    self.used_params.add(param_name)
+                    self.current_state = JSONState.EXPECT_PARAM_COLON
+                    self.buffer = ""
                 
         elif self.current_state == JSONState.EXPECT_PARAM_COLON:
             if ":" in clean_buf:
@@ -143,14 +154,29 @@ class JSONConstrainerFSM:
                 param_info = self.selected_function.parameters[self.current_param_name]
                 p_type = param_info.type.lower()
                 
-                if p_type in ["int", "integer", "number", "float", "bool", "boolean"]:
-                    if choice_text.strip() in [",", "}"]:
+                if p_type in ["int", "integer", "number", "float"]:
+                    if "," in choice_text:
+                        self.current_state = JSONState.EXPECT_PARAM_KEY
+                        self.buffer = ""
+                    elif "}" in choice_text:
+                        self.current_state = JSONState.EXPECT_JSON_CLOSE
+                        self.buffer = ""
+                elif p_type in ["bool", "boolean"]:
+                    if choice_text.strip() in ["true", "false"]:
                         self.current_state = JSONState.EXPECT_PARAM_COMMA_OR_CLOSE
-                        self.buffer = choice_text
-                        
-            if clean_buf.endswith('"') and clean_buf.count('"') >= 2:
-                self.current_state = JSONState.EXPECT_PARAM_COMMA_OR_CLOSE
-                self.buffer = ""
+                        self.buffer = ""
+                else: # string
+                    # Se detetar 2 aspas, o valor da string terminou
+                    if clean_buf.count('"') >= 2:
+                        if "," in clean_buf:
+                            self.current_state = JSONState.EXPECT_PARAM_KEY
+                            self.buffer = ""
+                        elif "}" in clean_buf:
+                            self.current_state = JSONState.EXPECT_JSON_CLOSE
+                            self.buffer = ""
+                        else:
+                            self.current_state = JSONState.EXPECT_PARAM_COMMA_OR_CLOSE
+                            self.buffer = ""
                 
         elif self.current_state == JSONState.EXPECT_PARAM_COMMA_OR_CLOSE:
             if "," in clean_buf:

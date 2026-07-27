@@ -44,7 +44,10 @@ class LLMEngine(BaseModel):
             "You are a strictly compliant JSON assistant.\n"
             "You must answer the user request by calling exactly one function.\n"
             "Your output must be valid JSON with 'name' and 'parameters'.\n\n"
-            "Available functions:\n"
+            "Guidelines:\n"
+            "1. For any float or numeric parameters, always provide float representations (e.g., 2.0 instead of 2).\n"
+            "2. When replacing numbers or matching patterns with regex functions, use double backslashes for patterns like"
+            "'\\\\d+' so it forms valid JSON.\n"
         )
         for fn in funcs:
             params = [f"{p}: {d.type}" for p, d in fn.parameters.items()]
@@ -58,7 +61,8 @@ class LLMEngine(BaseModel):
         fsm = JSONConstrainerFSM(available_funcs=funcs)
         instructions = self.get_func_instructions(funcs, prompt)
         input_ids = self._model.encode(instructions).tolist()[0]
-        generated_text = ""
+        generated_text = "{"
+        fsm.advance_state("{")
 
         while fsm.current_state != JSONState.DONE and len(generated_text) < 500:
             logits = self._model.get_logits_from_input_ids(input_ids)
@@ -76,10 +80,17 @@ class LLMEngine(BaseModel):
                     elif pattern == "STRING_PATTERN":
                         is_valid = True
                     else:
-                        remains = pattern[len(fsm.buffer):]
-                        if pattern.startswith(fsm.buffer + clean_token) or clean_token.startswith(remains):
-                            is_valid = True
+                        buf = fsm.buffer.lstrip()
+                        remains = pattern[len(buf):] if pattern.startswith(buf) else pattern
+                        t_clean = clean_token.lstrip()
 
+                        if t_clean != "":
+                            if remains.startswith(t_clean):
+                                is_valid = True
+                            elif t_clean.startswith(remains):
+                                leftover = t_clean[len(remains):]
+                                if leftover.strip() == "":
+                                    is_valid = True
                 if not is_valid:
                     dynamic_mask[t_id] = -float('inf')
 
