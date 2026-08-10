@@ -3,6 +3,7 @@ from pathlib import Path
 from src.models import DefinitionFile, TestPrompt
 from src.run_the_llm import RunLLM
 
+
 def main():
     tools_path = Path("data/input/functions_definition.json")
     prompts_path = Path("data/input/function_calling_tests.json")
@@ -22,6 +23,7 @@ def main():
         prompts=prompts,
         output_path=output_path
     )
+
 
 if __name__ == "__main__":
     main()

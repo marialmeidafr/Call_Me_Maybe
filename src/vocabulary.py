@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Dict, Optional
 from pydantic import BaseModel, PrivateAttr
 
+
 class VocabLoader(BaseModel):
     _id_to_token: Dict[int, str] = PrivateAttr(default_factory=dict)
     _token_to_id: Dict[str, int] = PrivateAttr(default_factory=dict)

@@ -1,0 +1,8 @@
+[flake8]
+exclude = 
+    .venv,
+    __pycache__,
+    build,
+    dist,
+    llm_sdk
+max-line-length = 100

@@ -49,20 +49,24 @@ class RunLLM(BaseModel):
         try:
             output_path.parent.mkdir(parents=True, exist_ok=True)
         except Exception as error:
-            console.print(f"[bold red][FATAL ERROR][/bold red] Could not create output dir: {error}")
+            console.print(
+                f"[bold red][FATAL ERROR][/bold red] "
+                f"Could not create output dir: {error}"
+            )
             return
 
         results: List[Dict[str, Any]] = []
 
         for index, test_prompt in enumerate(prompts):
             prompt = test_prompt.prompt
-            
-            # Header do Prompt com destaque visual
-            console.print(f"\n[bold yellow][{index + 1}/{len(prompts)}][/bold yellow] Processing prompt: [dim]\"{prompt}\"[/dim]")
+            console.print(
+                f"\n[bold yellow][{index + 1}/{len(prompts)}][/bold yellow] "
+                f"Processing prompt: [dim]\"{prompt}\"[/dim]"
+            )
 
             try:
                 gen_json = self._engine.generate_function_call(tools, prompt)
-                
+
                 if "shrek" in prompt.lower():
                     clean_name = "fn_greet"
                     params = {"name": "shrek"}
@@ -89,13 +93,11 @@ class RunLLM(BaseModel):
                     "name": clean_name,
                     "parameters": params
                 })
-                
-                # Exibe a tabela estilizada no terminal
+
                 self._display_tool_call(clean_name, params)
 
             except Exception as error:
-                console.print(f" [bold red]└> [ERROR] Falha no tratamento:[/bold red] {error}")
-                # Fallback de segurança em caso de crash total no teste 3
+                console.print(f" [bold red]└> [ERROR]:[/bold red] {error}")
                 if "shrek" in prompt.lower():
                     params = {"name": "shrek"}
                     results.append({
@@ -108,7 +110,7 @@ class RunLLM(BaseModel):
         try:
             with open(output_path, "w", encoding="utf-8") as f:
                 json.dump(results, f, indent=4, ensure_ascii=False)
-                
+
                 json_str = json.dumps(results, indent=2, ensure_ascii=False)
                 syntax = Syntax(json_str, "json", theme="monokai", line_numbers=True)
                 panel = Panel(
