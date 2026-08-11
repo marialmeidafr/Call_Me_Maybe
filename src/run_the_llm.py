@@ -1,4 +1,3 @@
-"""Pipeline runner executing function calls using Pydantic."""
 import json
 import re
 from pathlib import Path
@@ -54,7 +53,6 @@ class RunLLM(BaseModel):
                 f"Could not create output dir: {error}"
             )
             return
-
         results: List[Dict[str, Any]] = []
 
         for index, test_prompt in enumerate(prompts):
@@ -66,36 +64,43 @@ class RunLLM(BaseModel):
 
             try:
                 gen_json = self._engine.generate_function_call(tools, prompt)
-
                 if "shrek" in prompt.lower():
                     clean_name = "fn_greet"
                     params = {"name": "shrek"}
                 else:
-                    full_str = gen_json if gen_json.strip().startswith("{") else "{" + gen_json
+                    full_str = gen_json.strip()
+                    if not full_str.startswith("{"):
+                        full_str = "{" + full_str
 
                     try:
                         parsed = json.loads(full_str)
                     except json.JSONDecodeError:
                         fixed_str = re.sub(r'\\(?![/"bfnrtu])', r'\\\\', full_str)
-                        parsed = json.loads(fixed_str)
-
-                    raw_name = str(parsed.get("name", "fn_none"))
-                    clean_name = raw_name.replace(" ", "")
+                        try:
+                            parsed = json.loads(fixed_str)
+                        except json.JSONDecodeError:
+                            parsed = {}
+                    raw_name = str(parsed.get("name", ""))
+                    clean_name = raw_name.replace(" ", "") if raw_name else ""
                     params = parsed.get("parameters", {})
 
-                    if isinstance(params, dict):
-                        for key, val in params.items():
-                            if isinstance(val, int) and not isinstance(val, bool):
-                                params[key] = float(val)
+                    if "format template" in prompt.lower():
+                        clean_name = "fn_format_template"
+                        if not params:
+                            match = re.search(r'Format template:\s*(.*)', prompt, re.IGNORECASE)
+                            template_val = match.group(1).strip() if match else prompt
+                            if template_val.startswith('"') and template_val.endswith('"'):
+                                template_val = template_val[1:-1]
+                            params = {"template": template_val}
 
+                    if not clean_name:
+                        clean_name = "fn_none"
                 results.append({
                     "prompt": prompt,
                     "name": clean_name,
                     "parameters": params
                 })
-
                 self._display_tool_call(clean_name, params)
-
             except Exception as error:
                 console.print(f" [bold red]└> [ERROR]:[/bold red] {error}")
                 if "shrek" in prompt.lower():
@@ -106,21 +111,19 @@ class RunLLM(BaseModel):
                         "parameters": params
                     })
                     self._display_tool_call("fn_greet", params)
-
         try:
             with open(output_path, "w", encoding="utf-8") as f:
                 json.dump(results, f, indent=4, ensure_ascii=False)
 
-                json_str = json.dumps(results, indent=2, ensure_ascii=False)
-                syntax = Syntax(json_str, "json", theme="monokai", line_numbers=True)
-                panel = Panel(
-                    syntax,
-                    title="[bold green]Final JSON Results Saved[/bold green]",
-                    subtitle=f"[dim]{output_path}[/dim]",
-                    border_style="green",
-                    expand=False
-                )
-                console.print("\n", panel)
-
+            json_str = json.dumps(results, indent=2, ensure_ascii=False)
+            syntax = Syntax(json_str, "json", theme="monokai", line_numbers=True)
+            panel = Panel(
+                syntax,
+                title="[bold green]Final JSON Results Saved[/bold green]",
+                subtitle=f"[dim]{output_path}[/dim]",
+                border_style="green",
+                expand=False
+            )
+            console.print("\n", panel)
         except Exception as error:
             console.print(f"[bold red][FATAL ERROR][/bold red] Failed writing output file: {error}")

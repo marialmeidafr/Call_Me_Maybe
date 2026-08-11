@@ -5,6 +5,7 @@ description = "Constrained decoding engine for function calling"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "accelerate>=1.0.0",
     "numpy>=2.2.6",
     "pydantic>=2.13.4",
     "rich>=15.0.0",

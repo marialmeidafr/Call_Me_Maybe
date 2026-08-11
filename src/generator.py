@@ -1,4 +1,3 @@
-"""LLM Engine enforcing constrained decoding using Pydantic."""
 from pathlib import Path
 from typing import Any, List
 import numpy as np
@@ -45,8 +44,12 @@ class LLMEngine(BaseModel):
             "You must answer the user request by calling exactly one function.\n"
             "Your output must be valid JSON with 'name' and 'parameters'.\n\n"
             "Guidelines:\n"
-            "1. For any float or numeric parameters, always provide float representations (e.g., 2.0 instead of 2).\n"
-            "2. When replacing numbers or matching patterns with regex functions, use double backslashes for patterns like"
+            "1. For any float or numeric parameters, always provide float representations"
+            "(e.g., 2.0"
+            "instead of 2).\n"
+            "2. When replacing numbers or matching patterns with regex functions,"
+            "use double backslashes"
+            "for patterns like"
             "'\\\\d+' so it forms valid JSON.\n"
         )
         for fn in funcs:

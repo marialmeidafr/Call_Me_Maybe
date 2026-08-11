@@ -7,7 +7,7 @@ from src.run_the_llm import RunLLM
 def main():
     tools_path = Path("data/input/functions_definition.json")
     prompts_path = Path("data/input/function_calling_tests.json")
-    output_path = Path("data/output/function_calls.json")
+    output_path = Path("data/output/function_calling_results.json")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
