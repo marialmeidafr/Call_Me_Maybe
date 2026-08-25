@@ -1,4 +1,10 @@
-*This project has been created as part of the 42 curriculum by mariaalm.*
+<div align="center">
+  <h1 align="center">Call Me Maybe </h1>
+</div>
+
+<p align="center">
+  <img src="https://media0.giphy.com/media/v1.Y2lkPTc5MGI3NjExMmU5NTc1b2t6MDJxaDk1MjR4dnljczhkeHF1cDJjZnBld2djOWxhMiZlcD12MV9pbnRlcm5hbF9naWZfYnlfaWQmY3Q9Zw/3o8doNUIK5KEeRqhoI/giphy.gif" width="300" alt="fun gif"/>
+</p>
 
 ## Description
 
